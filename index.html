@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#111827">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <title>Poznámkový blok</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { darkMode: 'class' };
+  </script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <style>
+    * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; overscroll-behavior-y: none; }
+    .swipe-item { position: relative; overflow: hidden; touch-action: pan-y; }
+    .swipe-content { position: relative; z-index: 2; transition: transform 0.2s ease; }
+    .swipe-content.dragging { transition: none; }
+    .swipe-actions { position: absolute; top: 0; right: 0; bottom: 0; width: 88px; z-index: 1; display: flex; align-items: center; justify-content: center; }
+    #editor-body { outline: none; min-height: 45vh; line-height: 1.65; word-break: break-word; }
+    #editor-body:empty:before { content: attr(data-placeholder); color: #94a3b8; pointer-events: none; }
+    @media (min-width: 640px) {
+      .phone-frame { width: 410px; height: 820px; max-height: 94vh; border-radius: 36px; box-shadow: 0 25px 60px -15px rgba(15, 23, 42, 0.35); }
+    }
+  </style>
+</head>
+<body class="bg-slate-200 dark:bg-slate-950 text-slate-900 dark:text-slate-100 min-h-screen flex items-center justify-center sm:p-4">
+  <div class="phone-frame w-full h-[100dvh] sm:h-[820px] bg-slate-50 dark:bg-slate-900 flex flex-col overflow-hidden sm:rounded-[36px] relative">
+    <header class="px-4 pt-3 pb-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0">
+      <div class="flex items-center justify-between gap-2">
+        <h1 id="header-title" class="text-lg font-bold truncate">Poznámkový blok</h1>
+        <div class="flex items-center gap-1">
+          <button onclick="setTab('folders')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800">Složky</button>
+          <button onclick="setTab('search')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800">Hledat</button>
+          <button onclick="setTab('trash')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800">Koš</button>
+          <button onclick="setTab('settings')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800"><i class="fa-solid fa-gear"></i></button>
+        </div>
+      </div>
+      <div id="breadcrumbs" class="flex items-center gap-1 overflow-x-auto text-xs text-slate-500 dark:text-slate-400 mt-2"></div>
+    </header>
+
+    <main id="content" class="flex-1 overflow-y-auto px-3 py-3 pb-24 space-y-2"></main>
+
+    <button id="fab-add" onclick="openCreateMenu()" class="fixed sm:absolute bottom-5 right-5 w-14 h-14 rounded-2xl bg-indigo-600 text-white shadow-lg flex items-center justify-center text-xl z-20">
+      <i class="fa-solid fa-plus"></i>
+    </button>
+
+    <!-- Editor -->
+    <section id="editor-modal" class="hidden fixed sm:absolute inset-0 bg-white dark:bg-slate-900 z-30 flex flex-col">
+      <div class="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+        <button onclick="closeEditor()" class="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-sm"><i class="fa-solid fa-arrow-left mr-1"></i>Zpět</button>
+        <div class="flex items-center gap-2">
+          <button id="pin-btn" onclick="togglePinNote()" class="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs">Připnout</button>
+          <button onclick="saveCurrentNote(true)" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-sm font-medium">Uložit</button>
+        </div>
+      </div>
+      <input id="editor-title" type="text" placeholder="Název poznámky" class="px-4 py-3 text-lg font-semibold bg-transparent border-b border-slate-200 dark:border-slate-800 outline-none">
+      <div id="editor-body" contenteditable="true" data-placeholder="Piš poznámku..." class="flex-1 overflow-y-auto px-4 py-3"></div>
+      <div class="px-3 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex items-center gap-2 overflow-x-auto">
+        <button onclick="fmt('bold')" class="w-9 h-9 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold">B</button>
+        <button onclick="fmt('hiliteColor', '#fef08a')" class="px-2.5 h-9 rounded-lg bg-amber-200 text-slate-900 text-xs font-semibold">Žluté</button>
+        <button onclick="fmt('hiliteColor', '#bbf7d0')" class="px-2.5 h-9 rounded-lg bg-emerald-200 text-slate-900 text-xs font-semibold">Zelené</button>
+        <button onclick="fmt('foreColor', '#dc2626')" class="px-2.5 h-9 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-red-600 text-xs font-semibold">A</button>
+        <button onclick="fmt('foreColor', '#2563eb')" class="px-2.5 h-9 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-blue-600 text-xs font-semibold">A</button>
+        <button onclick="fmt('removeFormat')" class="px-2.5 h-9 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs">Čistý</button>
+      </div>
+    </section>
+
+    <!-- Potvrzovací dialog -->
+    <div id="confirm-modal" class="hidden fixed sm:absolute inset-0 bg-slate-950/60 z-40 flex items-center justify-center p-4">
+      <div class="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-800 p-5 shadow-xl">
+        <h2 id="confirm-title" class="text-base font-bold mb-1.5"></h2>
+        <p id="confirm-text" class="text-sm text-slate-600 dark:text-slate-300 mb-4"></p>
+        <div class="flex justify-end gap-2">
+          <button onclick="closeConfirm()" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-sm">Zrušit</button>
+          <button id="confirm-ok" class="px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-semibold">Smazat</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="hidden fixed sm:absolute bottom-24 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full bg-slate-900 text-white text-xs z-50"></div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'poznamkovy_blok_clean_v1';
+    const uid = () => 'id_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return {
+            folders: Array.isArray(parsed.folders) ? parsed.folders : [],
+            notes: Array.isArray(parsed.notes) ? parsed.notes : [],
+            currentFolderId: parsed.currentFolderId ?? null,
+            dark: Boolean(parsed.dark)
+          };
+        }
+      } catch (e) {}
+      return { folders: [], notes: [], currentFolderId: null, dark: false };
+    }
+
+    let state = loadState();
+    let activeTab = 'folders';
+    let searchQuery = '';
+    let editingNoteId = null;
+    let confirmAction = null;
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      applyTheme();
+    }
+
+    function applyTheme() {
+      document.documentElement.classList.toggle('dark', state.dark);
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.add('hidden'), 2000);
+    }
+
+    function stripHtml(html) {
+      const div = document.createElement('div');
+      div.innerHTML = html || '';
+      return (div.textContent || div.innerText || '').trim();
+    }
+
+    function setTab(tab) {
+      activeTab = tab;
+      document.getElementById('fab-add').classList.toggle('hidden', tab !== 'folders');
+      render();
+    }
+
+    function openFolder(id) {
+      state.currentFolderId = id;
+      activeTab = 'folders';
+      saveState();
+      render();
+    }
+
+    function getDescendantFolderIds(folderId) {
+      const result = [folderId];
+      const queue = [folderId];
+      while (queue.length) {
+        const cur = queue.shift();
+        state.folders.filter(f => !f.deleted && f.parentId === cur).forEach(child => {
+          result.push(child.id);
+          queue.push(child.id);
+        });
+      }
+      return result;
+    }
+
+    function openCreateMenu() {
+      const choice = prompt('Napiš 1 pro novou poznámku, nebo 2 pro novou složku:', '1');
+      if (choice === '2') {
+        const name = prompt('Název složky:');
+        if (!name || !name.trim()) return;
+        state.folders.push({ id: uid(), parentId: state.currentFolderId, name: name.trim(), deleted: false, updatedAt: Date.now() });
+        saveState();
+        render();
+        showToast('Složka vytvořena');
+      } else if (choice === '1') {
+        openEditor(null);
+      }
+    }
+
+    function openEditor(noteId) {
+      editingNoteId = noteId;
+      const modal = document.getElementById('editor-modal');
+      const titleEl = document.getElementById('editor-title');
+      const bodyEl = document.getElementById('editor-body');
+      const pinBtn = document.getElementById('pin-btn');
+      if (noteId) {
+        const note = state.notes.find(n => n.id === noteId);
+        if (!note) return;
+        titleEl.value = note.title || '';
+        bodyEl.innerHTML = note.html || '';
+        pinBtn.textContent = note.pinned ? 'Připnuto' : 'Připnout';
+      } else {
+        titleEl.value = '';
+        bodyEl.innerHTML = '';
+        pinBtn.textContent = 'Připnout';
+      }
+      modal.classList.remove('hidden');
+    }
+
+    function togglePinNote() {
+      if (!editingNoteId) {
+        saveCurrentNote(false);
+      }
+      const note = state.notes.find(n => n.id === editingNoteId);
+      if (!note) return;
+      note.pinned = !note.pinned;
+      document.getElementById('pin-btn').textContent = note.pinned ? 'Připnuto' : 'Připnout';
+      saveState();
+    }
+
+    function saveCurrentNote(closeAfter = true) {
+      const title = document.getElementById('editor-title').value.trim() || 'Bez názvu';
+      const html = document.getElementById('editor-body').innerHTML;
+      const plain = stripHtml(html);
+      if (editingNoteId) {
+        const note = state.notes.find(n => n.id === editingNoteId);
+        if (note) { note.title = title; note.html = html; note.plain = plain; note.updatedAt = Date.now(); }
+      } else {
+        const id = uid();
+        state.notes.push({ id, folderId: state.currentFolderId, title, html, plain, pinned: false, deleted: false, updatedAt: Date.now() });
+        editingNoteId = id;
+      }
+      saveState();
+      render();
+      showToast('Uloženo');
+      if (closeAfter) closeEditor();
+    }
+
+    function closeEditor() {
+      document.getElementById('editor-modal').classList.add('hidden');
+      editingNoteId = null;
+    }
+
+    function fmt(cmd, value = null) {
+      document.execCommand(cmd, false, value);
+      document.getElementById('editor-body').focus();
+    }
+
+    function askConfirm(title, text, okLabel, fn) {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-text').textContent = text;
+      const okBtn = document.getElementById('confirm-ok');
+      okBtn.textContent = okLabel;
+      confirmAction = fn;
+      okBtn.onclick = () => { const cb = confirmAction; closeConfirm(); if (cb) cb(); };
+      document.getElementById('confirm-modal').classList.remove('hidden');
+    }
+
+    function closeConfirm() {
+      document.getElementById('confirm-modal').classList.add('hidden');
+      confirmAction = null;
+    }
+
+    function deleteFolderCascade(folderId) {
+      const folder = state.folders.find(f => f.id === folderId);
+      if (!folder) return;
+      const ids = getDescendantFolderIds(folderId);
+      const subCount = ids.length - 1;
+      const noteCount = state.notes.filter(n => !n.deleted && ids.includes(n.folderId)).length;
+      askConfirm(
+        `Smazat složku „${folder.name}“?`,
+        `Přesune se do koše: složka, ${subCount} podsložek a ${noteCount} poznámek.`,
+        'Smazat vše',
+        () => {
+          state.folders.forEach(f => { if (ids.includes(f.id)) f.deleted = true; });
+          state.notes.forEach(n => { if (ids.includes(n.folderId)) n.deleted = true; });
+          saveState();
+          render();
+          showToast('Přesunuto do koše');
+        }
+      );
+    }
+
+    function deleteNote(noteId) {
+      const note = state.notes.find(n => n.id === noteId);
+      if (!note) return;
+      askConfirm('Smazat poznámku?', `„${note.title}“ se přesune do koše.`, 'Smazat', () => {
+        note.deleted = true;
+        saveState();
+        render();
+        showToast('Přesunuto do koše');
+      });
+    }
+
+    function attachSwipe(el, onDelete) {
+      const content = el.querySelector('.swipe-content');
+      let startX = 0, currentX = 0, dragging = false;
+      content.addEventListener('touchstart', e => { startX = e.touches[0].clientX; dragging = true; content.classList.add('dragging'); }, { passive: true });
+      content.addEventListener('touchmove', e => {
+        if (!dragging) return;
+        currentX = Math.max(-88, Math.min(0, e.touches[0].clientX - startX));
+        content.style.transform = `translateX(${currentX}px)`;
+      }, { passive: true });
+      content.addEventListener('touchend', () => {
+        dragging = false;
+        content.classList.remove('dragging');
+        if (currentX < -44) { content.style.transform = 'translateX(-88px)'; }
+        else { content.style.transform = 'translateX(0)'; }
+        currentX = 0;
+      });
+      el.querySelector('.swipe-del-btn').addEventListener('click', e => { e.stopPropagation(); content.style.transform = 'translateX(0)'; onDelete(); });
+    }
+
+    function renderBreadcrumbs() {
+      const bc = document.getElementById('breadcrumbs');
+      const chain = [];
+      let cur = state.currentFolderId;
+      while (cur) {
+        const f = state.folders.find(x => x.id === cur && !x.deleted);
+        if (!f) break;
+        chain.unshift(f);
+        cur = f.parentId;
+      }
+      bc.innerHTML = `<button onclick="openFolder(null)" class="text-indigo-600 dark:text-indigo-400 font-semibold shrink-0">Blok</button>` +
+        chain.map(f => `<span class="shrink-0">/</span><button onclick="openFolder('${f.id}')" class="hover:underline shrink-0">${f.name}</button>`).join('');
+    }
+
+    function exportJson() {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'poznamky-zaloha.json';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    function importJson(file) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(reader.result);
+          if (!Array.isArray(data.folders) || !Array.isArray(data.notes)) throw new Error();
+          state = { folders: data.folders, notes: data.notes, currentFolderId: null, dark: Boolean(data.dark) };
+          saveState();
+          render();
+          showToast('Záloha obnovena');
+        } catch { showToast('Neplatný JSON soubor'); }
+      };
+      reader.readAsText(file);
+    }
+
+    function render() {
+      applyTheme();
+      renderBreadcrumbs();
+      const box = document.getElementById('content');
+      box.innerHTML = '';
+
+      if (activeTab === 'search') {
+        box.innerHTML = `<input id="search-input" type="search" value="${searchQuery}" placeholder="Hledat v názvech i textu..." class="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none mb-2">`;
+        const input = document.getElementById('search-input');
+        input.addEventListener('input', () => { searchQuery = input.value; renderSearchResults(box); });
+        renderSearchResults(box);
+        return;
+      }
+
+      if (activeTab === 'trash') {
+        const delFolders = state.folders.filter(f => f.deleted);
+        const delNotes = state.notes.filter(n => n.deleted);
+        if (!delFolders.length && !delNotes.length) {
+          box.innerHTML = `<p class="text-center text-sm text-slate-400 py-12">Koš je prázdný.</p>`;
+          return;
+        }
+        delFolders.forEach(f => {
+          const row = document.createElement('div');
+          row.className = 'p-3 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between';
+          row.innerHTML = `<span class="font-medium truncate"><i class="fa-solid fa-folder text-amber-500 mr-2"></i>${f.name}</span><button class="px-3 py-1 rounded-lg bg-indigo-600 text-white text-xs">Obnovit</button>`;
+          row.querySelector('button').onclick = () => {
+            const ids = getDescendantFolderIds(f.id);
+            state.folders.forEach(x => { if (ids.includes(x.id)) x.deleted = false; });
+            state.notes.forEach(n => { if (ids.includes(n.folderId)) n.deleted = false; });
+            saveState(); render(); showToast('Obnoveno');
+          };
+          box.appendChild(row);
+        });
+        delNotes.forEach(n => {
+          const row = document.createElement('div');
+          row.className = 'p-3 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between';
+          row.innerHTML = `<span class="font-medium truncate">${n.title}</span><button class="px-3 py-1 rounded-lg bg-indigo-600 text-white text-xs">Obnovit</button>`;
+          row.querySelector('button').onclick = () => { n.deleted = false; saveState(); render(); showToast('Obnoveno'); };
+          box.appendChild(row);
+        });
+        return;
+      }
+
+      if (activeTab === 'settings') {
+        box.innerHTML = `
+          <div class="p-4 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="font-medium">Tmavý režim</span>
+              <button onclick="state.dark = !state.dark; saveState(); render();" class="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-700 text-xs font-semibold">${state.dark ? 'Zapnuto' : 'Vypnuto'}</button>
+            </div>
+            <div class="flex gap-2 pt-2 border-t border-slate-200 dark:border-slate-700">
+              <button onclick="exportJson()" class="flex-1 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">Export JSON</button>
+              <label class="flex-1 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-center text-xs font-semibold cursor-pointer">
+                Import JSON
+                <input type="file" accept="application/json" class="hidden" onchange="if(this.files[0]) importJson(this.files[0])">
+              </label>
+            </div>
+          </div>`;
+        return;
+      }
+
+      const folders = state.folders.filter(f => !f.deleted && f.parentId === state.currentFolderId);
+      const notes = state.notes.filter(n => !n.deleted && n.folderId === state.currentFolderId).sort((a, b) => (b.pinned - a.pinned) || (b.updatedAt - a.updatedAt));
+
+      if (!folders.length && !notes.length) {
+        box.innerHTML = `<p class="text-center text-sm text-slate-400 py-14">Tato složka je prázdná. Klepni na <b>+</b>.</p>`;
+        return;
+      }
+
+      folders.forEach(f => {
+        const item = document.createElement('div');
+        item.className = 'swipe-item rounded-2xl bg-rose-500';
+        item.innerHTML = `
+          <div class="swipe-actions"><button class="swipe-del-btn w-full h-full text-white text-xs font-semibold"><i class="fa-solid fa-trash-can block mb-1"></i>Smazat</button></div>
+          <div class="swipe-content bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl px-3.5 py-3 flex items-center justify-between cursor-pointer">
+            <div class="flex items-center gap-3 min-w-0"><i class="fa-solid fa-folder text-amber-500 text-lg"></i><span class="font-semibold truncate">${f.name}</span></div>
+            <i class="fa-solid fa-chevron-right text-xs text-slate-400"></i>
+          </div>`;
+        item.querySelector('.swipe-content').onclick = () => openFolder(f.id);
+        attachSwipe(item, () => deleteFolderCascade(f.id));
+        box.appendChild(item);
+      });
+
+      notes.forEach(n => {
+        const item = document.createElement('div');
+        item.className = 'swipe-item rounded-2xl bg-rose-500';
+        item.innerHTML = `
+          <div class="swipe-actions"><button class="swipe-del-btn w-full h-full text-white text-xs font-semibold"><i class="fa-solid fa-trash-can block mb-1"></i>Smazat</button></div>
+          <div class="swipe-content bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl px-3.5 py-3 cursor-pointer">
+            <div class="font-semibold truncate">${n.pinned ? '<i class="fa-solid fa-thumbtack text-amber-500 mr-1.5 text-xs"></i>' : ''}${n.title}</div>
+            <div class="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">${n.plain || 'Prázdná poznámka'}</div>
+          </div>`;
+        item.querySelector('.swipe-content').onclick = () => openEditor(n.id);
+        attachSwipe(item, () => deleteNote(n.id));
+        box.appendChild(item);
+      });
+    }
+
+    function renderSearchResults(box) {
+      const prev = box.querySelector('#search-results');
+      if (prev) prev.remove();
+      const res = document.createElement('div');
+      res.id = 'search-results';
+      res.className = 'space-y-2';
+      const q = searchQuery.trim().toLowerCase();
+      const matches = q ? state.notes.filter(n => !n.deleted && ((n.title || '').toLowerCase().includes(q) || (n.plain || '').toLowerCase().includes(q))) : [];
+      if (!q) {
+        res.innerHTML = `<p class="text-xs text-slate-400 px-1">Zadej hledaný výraz.</p>`;
+      } else if (!matches.length) {
+        res.innerHTML = `<p class="text-xs text-slate-400 px-1">Nic nenalezeno.</p>`;
+      } else {
+        matches.forEach(n => {
+          const card = document.createElement('div');
+          card.className = 'p-3 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 cursor-pointer';
+          card.innerHTML = `<div class="font-semibold">${n.title}</div><div class="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">${n.plain || ''}</div>`;
+          card.onclick = () => openEditor(n.id);
+          res.appendChild(card);
+        });
+      }
+      box.appendChild(res);
+    }
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+    }
+
+    render();
+  </script>
+</body>
+</html>
