@@ -1,0 +1,10 @@
+{
+  "name": "Poznámkový blok",
+  "short_name": "Poznámky",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#111827",
+  "lang": "cs"
+}
